@@ -1,0 +1,156 @@
+#!/usr/bin/env node
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+
+import { fileURLToPath } from 'node:url';
+
+const envFile = fileURLToPath(new URL('.env', import.meta.url));
+if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
+
+const TOKEN_PATH = process.env.EWELINK_TOKEN_FILE || fileURLToPath(new URL('data/ewelink_token.json', import.meta.url));
+const DRY_RUN = process.env.DRY_RUN === '1';
+const REGION = (process.env.EWELINK_REGION || 'eu').trim().toLowerCase();
+const APP_ID = (process.env.EWELINK_APP_ID || '').trim();
+const APP_SECRET = (process.env.EWELINK_APP_SECRET || '').trim();
+const BASE = `https://${REGION}-apia.coolkit.cc`;
+
+function loadToken() {
+  return JSON.parse(fs.readFileSync(TOKEN_PATH, 'utf8'));
+}
+
+function saveToken(tok) {
+  const tmp = `${TOKEN_PATH}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(tok, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, TOKEN_PATH);
+}
+
+function signHmac(bodyStr) {
+  return crypto.createHmac('sha256', APP_SECRET).update(bodyStr).digest('base64');
+}
+
+async function refreshToken(tok) {
+  const body = JSON.stringify({ rt: tok.refreshToken });
+  const r = await fetch(`${BASE}/v2/user/refresh`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CK-Appid': APP_ID,
+      'X-CK-Nonce': crypto.randomBytes(4).toString('hex'),
+      Authorization: `Sign ${signHmac(body)}`,
+    },
+    body,
+  });
+  const j = await r.json();
+  if (j.error !== 0 || !j.data?.at) throw new Error(`eWeLink refresh failed: ${JSON.stringify(j)}`);
+  const next = {
+    ...tok,
+    accessToken: j.data.at,
+    refreshToken: j.data.rt || tok.refreshToken,
+    atExpiredTime: Date.now() + 25 * 86400 * 1000,
+  };
+  saveToken(next);
+  return next;
+}
+
+async function api(method, path, body = null, retry = true) {
+  let tok = loadToken();
+  if (!tok.accessToken || (tok.atExpiredTime && Date.now() > tok.atExpiredTime - 3600000)) {
+    tok = await refreshToken(tok);
+  }
+  const headers = {
+    Authorization: `Bearer ${tok.accessToken}`,
+    'X-CK-Appid': APP_ID,
+    'X-CK-Nonce': crypto.randomBytes(4).toString('hex'),
+  };
+  const opts = { method, headers };
+  if (body !== null) {
+    headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  const r = await fetch(`${BASE}${path}`, opts);
+  const j = await r.json();
+  if (retry && (j.error === 401 || j.error === 402)) {
+    await refreshToken(tok);
+    return api(method, path, body, false);
+  }
+  if (j.error !== 0) throw new Error(`eWeLink API error ${j.error}: ${j.msg || JSON.stringify(j)}`);
+  return j.data || {};
+}
+
+async function listDevices() {
+  const fam = await api('GET', '/v2/family');
+  const familyId = fam.familyList?.[0]?.id;
+  if (!familyId) return [];
+  const things = await api('GET', `/v2/device/thing?familyid=${encodeURIComponent(familyId)}&num=50`);
+  return (things.thingList || []).map((t) => {
+    const d = t.itemData || {};
+    const p = d.params || {};
+    const outlets = {};
+    if (Array.isArray(p.switches)) {
+      for (const s of p.switches) outlets[s.outlet] = s.switch;
+    }
+    const power_state = p.switch || outlets[0] || 'unknown';
+    return {
+      id: d.deviceid,
+      name: d.name || d.deviceid,
+      online: Boolean(d.online),
+      uiid: d.extra?.uiid,
+      multi: Array.isArray(p.switches),
+      power_state,
+      outlets,
+      power_w: p.power != null ? Number(p.power) : null,
+      voltage_v: p.voltage != null ? Number(p.voltage) : null,
+      current_a: p.current != null ? Number(p.current) : null,
+    };
+  });
+}
+
+function norm(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+
+function resolveTargets(query, devices) {
+  const q = norm(query);
+  if (!q || ['all', 'tous', 'toutes', 'lights', 'lumieres'].includes(q)) return devices;
+  const exact = devices.filter((d) => norm(d.name) === q || norm(d.id) === q);
+  if (exact.length) return exact;
+  const partial = devices.filter((d) => norm(d.name).includes(q));
+  if (partial.length) return partial;
+  if (['lamp', 'lampe', 'light', 'lumiere', 'prise', 'plug'].includes(q) && devices.length === 1) return devices;
+  throw new Error(`Device not found: ${query}. Available: ${devices.map((d) => d.name).join(', ')}`);
+}
+
+const [cmd = 'list', target = 'lamp', outletArg = '0'] = process.argv.slice(2);
+const devices = await listDevices();
+
+if (cmd === 'list' || cmd === 'state') {
+  const list = cmd === 'state' ? resolveTargets(target, devices) : devices;
+  console.log(JSON.stringify(list, null, 2));
+  process.exit(0);
+}
+
+const valid = ['on', 'off', 'toggle', 'led_on', 'led_off'];
+if (!valid.includes(cmd)) {
+  console.error(`Unknown command: ${cmd}. Use: list | state | on | off | toggle | led_on | led_off`);
+  process.exit(1);
+}
+
+const outlet = Math.max(0, parseInt(outletArg, 10) || 0);
+const targets = resolveTargets(target, devices);
+for (const d of targets) {
+  if (!d.online) throw new Error(`${d.name} is offline`);
+  let params;
+  if (cmd === 'led_on' || cmd === 'led_off') {
+    params = { sledOnline: cmd === 'led_on' ? 'on' : 'off' };
+  } else {
+    const cur = d.outlets[outlet] ?? d.power_state;
+    const next = cmd === 'toggle' ? (cur === 'on' ? 'off' : 'on') : cmd;
+    params = d.multi ? { switches: [{ switch: next, outlet }] } : { switch: next };
+  }
+  if (DRY_RUN) {
+    console.log(`DRY RUN: ${d.name} -> ${JSON.stringify(params)}`);
+    continue;
+  }
+  await api('POST', '/v2/device/thing/status', { type: 1, id: d.id, params });
+  console.log(`OK: ${d.name} -> ${cmd}`);
+}
