@@ -32,6 +32,7 @@ async function refreshToken(tok) {
   const body = JSON.stringify({ rt: tok.refreshToken });
   const r = await fetch(`${BASE}/v2/user/refresh`, {
     method: 'POST',
+    signal: AbortSignal.timeout(12000),
     headers: {
       'Content-Type': 'application/json',
       'X-CK-Appid': APP_ID,
@@ -41,7 +42,7 @@ async function refreshToken(tok) {
     body,
   });
   const j = await r.json();
-  if (j.error !== 0 || !j.data?.at) throw new Error(`eWeLink refresh failed: ${JSON.stringify(j)}`);
+  if (j.error !== 0 || !j.data?.at) throw new Error(`eWeLink refresh failed (error ${j.error}). Run auth_ewelink.py again.`);
   const next = {
     ...tok,
     accessToken: j.data.at,
@@ -62,7 +63,7 @@ async function api(method, path, body = null, retry = true) {
     'X-CK-Appid': APP_ID,
     'X-CK-Nonce': crypto.randomBytes(4).toString('hex'),
   };
-  const opts = { method, headers };
+  const opts = { method, headers, signal: AbortSignal.timeout(12000) };
   if (body !== null) {
     headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(body);
@@ -77,7 +78,7 @@ async function api(method, path, body = null, retry = true) {
   return j.data || {};
 }
 
-async function listDevices() {
+export async function listDevices() {
   const fam = await api('GET', '/v2/family');
   const familyId = fam.familyList?.[0]?.id;
   if (!familyId) return [];
@@ -109,7 +110,7 @@ function norm(s) {
   return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 }
 
-function resolveTargets(query, devices) {
+export function resolveTargets(query, devices) {
   const q = norm(query);
   if (!q || ['all', 'tous', 'toutes', 'lights', 'lumieres'].includes(q)) return devices;
   const exact = devices.filter((d) => norm(d.name) === q || norm(d.id) === q);
@@ -120,37 +121,42 @@ function resolveTargets(query, devices) {
   throw new Error(`Device not found: ${query}. Available: ${devices.map((d) => d.name).join(', ')}`);
 }
 
-const [cmd = 'list', target = 'lamp', outletArg = '0'] = process.argv.slice(2);
-const devices = await listDevices();
+export const LAMP_ACTIONS = ['on', 'off', 'toggle', 'led_on', 'led_off'];
 
-if (cmd === 'list' || cmd === 'state') {
-  const list = cmd === 'state' ? resolveTargets(target, devices) : devices;
-  console.log(JSON.stringify(list, null, 2));
-  process.exit(0);
+export async function control(cmd, target = 'lamp', outlet = 0) {
+  if (!LAMP_ACTIONS.includes(cmd)) throw new Error(`Unknown command: ${cmd}. Use: ${LAMP_ACTIONS.join(' | ')}`);
+  const done = [];
+  for (const d of resolveTargets(target, await listDevices())) {
+    if (!d.online) throw new Error(`${d.name} is offline`);
+    let params;
+    if (cmd === 'led_on' || cmd === 'led_off') {
+      params = { sledOnline: cmd === 'led_on' ? 'on' : 'off' };
+    } else {
+      const cur = d.outlets[outlet] ?? d.power_state;
+      const next = cmd === 'toggle' ? (cur === 'on' ? 'off' : 'on') : cmd;
+      params = d.multi ? { switches: [{ switch: next, outlet }] } : { switch: next };
+    }
+    if (!DRY_RUN) await api('POST', '/v2/device/thing/status', { type: 1, id: d.id, params });
+    done.push({ name: d.name, params });
+  }
+  return done;
 }
 
-const valid = ['on', 'off', 'toggle', 'led_on', 'led_off'];
-if (!valid.includes(cmd)) {
-  console.error(`Unknown command: ${cmd}. Use: list | state | on | off | toggle | led_on | led_off`);
-  process.exit(1);
+async function main() {
+  const [cmd = 'list', target = 'lamp', outlet = '0'] = process.argv.slice(2);
+  if (cmd === 'list' || cmd === 'state') {
+    const devices = await listDevices();
+    console.log(JSON.stringify(cmd === 'state' ? resolveTargets(target, devices) : devices, null, 2));
+    return;
+  }
+  for (const d of await control(cmd, target, Math.max(0, parseInt(outlet, 10) || 0))) {
+    console.log(DRY_RUN ? `DRY RUN: ${d.name} -> ${JSON.stringify(d.params)}` : `OK: ${d.name} -> ${cmd}`);
+  }
 }
 
-const outlet = Math.max(0, parseInt(outletArg, 10) || 0);
-const targets = resolveTargets(target, devices);
-for (const d of targets) {
-  if (!d.online) throw new Error(`${d.name} is offline`);
-  let params;
-  if (cmd === 'led_on' || cmd === 'led_off') {
-    params = { sledOnline: cmd === 'led_on' ? 'on' : 'off' };
-  } else {
-    const cur = d.outlets[outlet] ?? d.power_state;
-    const next = cmd === 'toggle' ? (cur === 'on' ? 'off' : 'on') : cmd;
-    params = d.multi ? { switches: [{ switch: next, outlet }] } : { switch: next };
-  }
-  if (DRY_RUN) {
-    console.log(`DRY RUN: ${d.name} -> ${JSON.stringify(params)}`);
-    continue;
-  }
-  await api('POST', '/v2/device/thing/status', { type: 1, id: d.id, params });
-  console.log(`OK: ${d.name} -> ${cmd}`);
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((e) => {
+    console.error(`Error: ${e.message}`);
+    process.exit(1);
+  });
 }

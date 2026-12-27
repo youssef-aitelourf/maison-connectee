@@ -179,6 +179,25 @@ Si Netflix ou Prime Video ne s'ouvre pas, essayer l'autre identifiant.
 - **Allumer et éteindre la lampe :** utilisé en vrai avec Pepsi le 25 décembre 2026.
 - **Télécommande, lecture, chaînes, modes d'image et de son :** repris de l'ancienne version de Pepsi, pas réessayés sur la TV avec ces scripts.
 
-## Brancher Muse
+## API HTTP
 
-Muse doit pouvoir **exécuter ces scripts** ou **appeler ces API**, et garder les clés dans un espace prévu pour les secrets. Lire ce dépôt ne suffit pas à piloter les appareils. Ne jamais coller une clé dans la conversation ni dans ce dépôt.
+Le dossier `api/` met ces commandes derrière une API protégée par une clé. C'est le plus simple pour un assistant comme Muse : il n'a besoin que de l'adresse et de la clé.
+
+| Adresse | Rôle | Clé |
+|---|---|---|
+| `GET /docs` | Documentation complète | non |
+| `GET /openapi.json` | Description pour les outils (OpenAPI 3.1) | non |
+| `GET /v1/status` | État de la lampe et de la TV | oui |
+| `GET` ou `POST /v1/lamp` | Lire ou piloter la lampe | oui |
+| `GET` ou `POST /v1/tv` | Lire ou piloter la TV | oui |
+
+Installation avec Docker, derrière un proxy HTTPS :
+
+1. Remplir `.env` à partir de `.env.example`, avec une clé créée par `openssl rand -hex 32`.
+2. Mettre `ewelink_token.json` dans `data/` et `credentials.json` dans `data/config/@smartthings/cli/`.
+3. Mettre la CLI SmartThings pour Linux dans `bin/smartthings`.
+4. Lancer `docker compose up -d --build`. Le proxy envoie les appels vers `maison-api:8080` et doit remplacer l'en-tête `X-Real-IP`.
+
+Tests : `node --test`. Ils utilisent de faux appareils.
+
+Ne jamais mettre la clé dans ce dépôt.

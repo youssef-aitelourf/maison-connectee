@@ -1,0 +1,47 @@
+# No published port: a reverse proxy on the external network serves it over HTTPS.
+name: maison
+
+services:
+  maison-api:
+    build: .
+    image: maison-api:latest
+    container_name: maison-api
+    restart: unless-stopped
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    env_file: .env
+    environment:
+      - HOME=/tmp
+      - EWELINK_TOKEN_FILE=/data/ewelink_token.json
+      - SMARTTHINGS_CLI=/opt/smartthings
+      - XDG_CONFIG_HOME=/data/config
+      - XDG_DATA_HOME=/data/config
+      - XDG_CACHE_HOME=/tmp
+      - XDG_STATE_HOME=/tmp
+    volumes:
+      - ./data:/data
+      - ./bin/smartthings:/opt/smartthings:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 512m
+    pids_limit: 128
+    init: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+    logging:
+      options:
+        max-size: "5m"
+        max-file: "3"
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:-proxy}

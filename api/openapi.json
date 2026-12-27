@@ -1,0 +1,516 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Maison connectée",
+    "version": "1.0.0",
+    "description": "Pilote la lampe (eWeLink) et la TV Samsung avec la PS5 (SmartThings). Ne déclencher un appareil que si la personne le demande."
+  },
+  "servers": [
+    {
+      "url": "{{BASE_URL}}"
+    }
+  ],
+  "security": [
+    {
+      "apiKey": []
+    }
+  ],
+  "paths": {
+    "/v1/status": {
+      "get": {
+        "operationId": "getStatus",
+        "summary": "État de la lampe et de la TV",
+        "responses": {
+          "200": {
+            "description": "État. Un appareil injoignable renvoie {\"error\": \"unavailable\"}.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "lamp": {
+                      "$ref": "#/components/schemas/Lamp"
+                    },
+                    "tv": {
+                      "$ref": "#/components/schemas/Tv"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Clé absente ou fausse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Trop d'appels, attendre une minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "eWeLink ou SmartThings n'a pas répondu correctement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/lamp": {
+      "get": {
+        "operationId": "getLamp",
+        "summary": "État de la lampe",
+        "responses": {
+          "200": {
+            "description": "État",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Lamp"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Clé absente ou fausse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Trop d'appels, attendre une minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "eWeLink ou SmartThings n'a pas répondu correctement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "controlLamp",
+        "summary": "Piloter la lampe",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "action"
+                ],
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "on",
+                      "off",
+                      "toggle",
+                      "led_on",
+                      "led_off"
+                    ],
+                    "description": "led_on et led_off concernent le petit voyant de la prise, pas la lampe"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Commande envoyée, avec l'état relu juste après",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "action": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "$ref": "#/components/schemas/Lamp"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Action inconnue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "La prise est hors ligne",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Clé absente ou fausse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Trop d'appels, attendre une minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "eWeLink ou SmartThings n'a pas répondu correctement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tv": {
+      "get": {
+        "operationId": "getTv",
+        "summary": "État de la TV",
+        "responses": {
+          "200": {
+            "description": "État",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tv"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Clé absente ou fausse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Trop d'appels, attendre une minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "eWeLink ou SmartThings n'a pas répondu correctement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "controlTv",
+        "summary": "Piloter la TV et la source PS5",
+        "description": "input et launch_app allument la TV si besoin : la réponse peut alors prendre plus de 30 secondes.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "action"
+                ],
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "on",
+                      "off",
+                      "mute",
+                      "unmute",
+                      "volume_up",
+                      "volume_down",
+                      "channel_up",
+                      "channel_down",
+                      "play",
+                      "pause",
+                      "stop",
+                      "fast_forward",
+                      "rewind",
+                      "volume",
+                      "input",
+                      "launch_app",
+                      "picture_mode",
+                      "sound_mode",
+                      "remote"
+                    ]
+                  },
+                  "value": {
+                    "type": [
+                      "string",
+                      "integer"
+                    ],
+                    "description": "Obligatoire pour volume (0 à 100), input (ps5 ou tv), launch_app (spotify, youtube, netflix, prime, disney), picture_mode, sound_mode et remote (UP, DOWN, LEFT, RIGHT, OK, BACK, EXIT, MENU, HOME, SOURCE, PLAY, PAUSE, STOP, REWIND, FF)"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Commande acceptée par SmartThings. Relire l'état pour confirmer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "action": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    },
+                    "turned_on": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Action ou valeur incorrecte",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "La TV est éteinte",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "La TV ne s'est pas allumée à temps",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Clé absente ou fausse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Trop d'appels, attendre une minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "eWeLink ou SmartThings n'a pas répondu correctement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "apiKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Clé API. L'en-tête X-API-Key marche aussi."
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "Lamp": {
+        "type": "object",
+        "properties": {
+          "power": {
+            "type": "string"
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "power_w": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "voltage_v": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "current_a": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
+      },
+      "Tv": {
+        "type": "object",
+        "properties": {
+          "power": {
+            "type": "string"
+          },
+          "volume": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "muted": {
+            "type": "string"
+          },
+          "input": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "picture_mode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "picture_modes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sound_mode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sound_modes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}
